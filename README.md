@@ -1,0 +1,135 @@
+# CTC: Combined Tiberius and Carbon-A
+
+
+
+CTC combines Tiberius and Carbon-A in one workflow, routing each input sequence by length. The design is based on the [Benchmark of Fungal Gene Calling](https://github.com/WeStrainGroup/fungal_gene_calling_benchmark).
+
+Version: 0.8.0. Code, tests and releases: [combined_tiberius_carbon_a](https://github.com/WeStrainGroup/combined_tiberius_carbon_a).
+
+## Introduction
+
+We benchmarked Helixer, ANNEVO, Tiberius and Carbon-A on 17 fungal genomes, using original assemblies and random fragments spanning 1–100 kb. Tiberius provided a favorable balance of accuracy and runtime on 1–10 kb sequences, while Carbon-A achieved the highest mean complete-CDS F1 on longer inputs. CTC implements this length-based strategy in a small command-line tool that runs both predictors and combines their outputs. Both predictors apply pretrained models to individual sequence records without requiring cross-contig gene linkage, allowing CTC to route each contig independently. CTC groups the routed records into one input per tool; it does not launch a separate process for every contig.
+
+## Usage
+
+Install [Tiberius](https://github.com/Gaius-Augustus/Tiberius) and [Carbon-A](https://huggingface.co/HuggingFaceBio/Carbon-A-1.2B) with their models in their own environments. Set up CTC with Python 3.10+ and Biopython:
+
+```bash
+git clone https://github.com/WeStrainGroup/combined_tiberius_carbon_a.git
+cd combined_tiberius_carbon_a
+python -m pip install -r requirements.txt
+```
+
+Run from this directory, supplying the Python executable and model location for each predictor:
+
+```bash
+python ctc.py \
+  --input assembly.fasta \
+  --output ctc_out \
+  --min-length 1000 \
+  --cutoff-length 10000 \
+  --confidence-threshold 0.1 \
+  --tiberius-path /path/to/tiberius_env/bin/python \
+  --tiberius-model /path/to/tiberius_model/fungi \
+  --carbon-a-path /path/to/carbon_env/bin/python \
+  --carbon-a-model /path/to/Carbon-A
+```
+
+Records of 1–10 kb go to Tiberius; longer records go to Carbon-A. Carbon-A defaults to one GPU with its additional input-length filter disabled. The output structure and processing rules are described below.
+
+## Parameters
+
+| Parameter | Required / default | Description |
+| --- | --- | --- |
+| `--input` | Required | FASTA or FASTA.gz containing one or more sequences. |
+| `--output` | Required | New output directory. |
+| `--min-length` | `1000` | Minimum record length in bp; shorter records are logged as skipped. |
+| `--cutoff-length` | `10000` | Eligible records ≤ this length go to Tiberius; longer records go to Carbon-A. |
+| `--tiberius-path` | Required | Python executable in the Tiberius environment. |
+| `--tiberius-model` | Required | Tiberius model directory. |
+| `--tiberius-args` | Empty | Additional native options, e.g. `--tiberius-args "--batch_size 8"`. |
+| `--carbon-a-path` | Required | Python executable in the Carbon-A environment. |
+| `--carbon-a-model` | Required | Carbon-A directory containing model files and `annotation_pipeline/`. |
+| `--carbon-a-args` | Empty | Additional native options, e.g. `--carbon-a-args "--batch-size 4"`. |
+| `--codon-table` | `1` | NCBI code for all combined proteins and native Carbon-A; native Tiberius proteins keep the standard code. |
+| `--confidence-threshold` | `0.1` | Minimum confidence for Carbon-A complete models, inclusive. Range 0–1; 0 disables score filtering. Incomplete models are always excluded. |
+| `--version` | — | Show the CTC version. |
+| `--help` | — | Show all options. |
+
+## Outputs
+
+CTC keeps the native predictions in `tiberius/` and `carbon_a/`, and prepares the selected models for downstream analysis in `combined/`. Each directory contains `prediction.gff3`, `cds.fa` and `proteins.fa`.
+
+| Directory | Contents |
+| --- | --- |
+| `tiberius/` | Native Tiberius annotation, CDS and proteins, with original IDs and attributes. |
+| `carbon_a/` | Native Carbon-A annotation, CDS and proteins, including complete and incomplete models. |
+| `combined/` | Selected complete models with consistent IDs, unchanged native CDS sequences and uniformly translated proteins. |
+
+### Model selection
+
+The same selected models are used for all three combined files:
+
+- Tiberius: retain its native complete-model output.
+- Carbon-A: retain models with `status=complete` and `confidence ≥ --confidence-threshold` (default 0.1). A threshold of 0 disables score filtering.
+
+Incomplete Carbon-A models remain in `carbon_a/` and are always excluded from `combined/`. CTC adds no additional filters.
+
+### GFF3 reconstruction and identifiers
+
+`combined/prediction.gff3` retains only gene, mRNA and CDS rows. Tiberius exon rows are removed, and the attributes in the last column are reduced to ID and Parent. Selection uses the original status and confidence before these attributes are removed. Contig names, source, coordinates, score, strand and CDS phase are preserved; native `transcript` features, if present, are written as `mRNA`.
+
+Genes are numbered `g1`, `g2`, etc., by input FASTA record order, then start, end and strand. Tool name and original ID resolve ties. Numbering is continuous across contigs, without zero padding. Existing isoforms receive `g1.t1`, `g1.t2`, etc.
+
+| Feature or file | Identifier |
+| --- | --- |
+| GFF3 gene | `ID=g1` |
+| GFF3 mRNA | `ID=g1.t1;Parent=g1` |
+| GFF3 CDS | `ID=g1.t1.cds;Parent=g1.t1` |
+| CDS and protein FASTA | `>g1.t1` |
+
+All CDS segments with the same Parent set share one ID. Shared CDS retain every Parent and use an ID such as `shared_cds1`, following the [GFF3 specification](https://github.com/The-Sequence-Ontology/Specifications/blob/master/gff3.md). FASTA headers contain only the corresponding transcript ID.
+
+### Genetic code and translation
+
+`combined/cds.fa` uses the selected native CDS sequences unchanged, with the new transcript IDs. These sequences are already spliced and oriented in the coding direction, so no further reverse complementation is needed.
+
+CTC translates these CDS to produce `combined/proteins.fa`, using the same NCBI genetic code for both sources. Set it with `--codon-table` (default 1; for example, 12 for CTG→Ser). Translation uses Biopython `translate(table=code, cds=False, to_stop=False)`, tested with Biopython 1.88.
+
+| Step | Translation rule |
+| --- | --- |
+| Reading frame | Apply the initial CDS phase once, in transcript direction; complete models normally start at phase 0. |
+| Ambiguous codons | Use Biopython's NCBI-table translation: a resolved amino acid, B/Z/J, or X. |
+| Trailing 1–2 bases | Record and omit them from translation; leave the CDS sequence unchanged. |
+| Terminal stop | Remove one final `*`. |
+| Internal stops | Retain `*` and record it; do not discard the model. |
+
+The two native protein files remain as produced by their predictors: Carbon-A receives the selected code, whereas Tiberius uses the standard code because it has no genetic-code option. Combined proteins are therefore regenerated from CDS rather than concatenated from native protein files. With code 12, for example, a CTG codon yields serine in the combined protein even if the native Tiberius protein contains leucine.
+
+### Mapping and run records
+
+`combined/id_map.tsv` links each retained transcript to its native FASTA record. It contains exactly two columns and one row per transcript:
+
+```txt
+new_id	original_id
+g1.t1	tiberius:g2|g2_t1|contigA:593-1361(+)
+g2.t1	carbon_a:gene000036
+```
+
+`original_id` is the tool name followed by the original FASTA's first whitespace-delimited token. This table connects the combined GFF3, CDS and proteins back to the native results.
+
+The remaining files in `combined/` record the run settings and counts (`run.json`), input routing (`routing.tsv`), effective codon mapping (`codon_table.json`) and translation diagnostics (`translation.tsv`).
+
+## Tests
+
+Run the CPU regression tests without installing either predictor:
+
+```bash
+python -m unittest discover -s tests -v
+```
+
+The tests cover routing, genetic codes, confidence boundaries, model selection and GFF3/FASTA correspondence. Predictor calls are mocked. For existing outputs, `scripts/check_ctc_equivalence.py` independently checks the reconstructed models against the selected native models; run it with `--help` for usage.
+
+## License
+
+Copyright © 2026 WeStrainGroup. CTC code and documentation retain the [CC BY-NC-SA 4.0](LICENSE) license of their original benchmark repository. Tiberius, Carbon-A and their model weights retain their own terms.
