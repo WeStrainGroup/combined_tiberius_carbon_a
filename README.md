@@ -4,8 +4,6 @@
 
 CTC combines Tiberius and Carbon-A in one workflow, routing each input sequence by length. The design is based on the [Benchmark of Fungal Gene Calling](https://github.com/WeStrainGroup/fungal_gene_calling_benchmark).
 
-Version: 0.8.0. Code, tests and releases: [combined_tiberius_carbon_a](https://github.com/WeStrainGroup/combined_tiberius_carbon_a).
-
 ## Introduction
 
 We benchmarked Helixer, ANNEVO, Tiberius and Carbon-A on 17 fungal genomes, using original assemblies and random fragments spanning 1–100 kb. Tiberius provided a favorable balance of accuracy and runtime on 1–10 kb sequences, while Carbon-A achieved the highest mean complete-CDS F1 on longer inputs. CTC implements this length-based strategy in a small command-line tool that runs both predictors and combines their outputs. Both predictors apply pretrained models to individual sequence records without requiring cross-contig gene linkage, allowing CTC to route each contig independently. CTC groups the routed records into one input per tool; it does not launch a separate process for every contig.
@@ -120,15 +118,9 @@ g2.t1	carbon_a:gene000036
 
 The remaining files in `combined/` record the run settings and counts (`run.json`), input routing (`routing.tsv`), effective codon mapping (`codon_table.json`) and translation diagnostics (`translation.tsv`).
 
-## Tests
+## Contact
 
-Run the CPU regression tests without installing either predictor:
-
-```bash
-python -m unittest discover -s tests -v
-```
-
-The tests cover routing, genetic codes, confidence boundaries, model selection and GFF3/FASTA correspondence. Predictor calls are mocked. For existing outputs, `scripts/check_ctc_equivalence.py` independently checks the reconstructed models against the selected native models; run it with `--help` for usage.
+Xinyu Wang: [wangxinyu30@westlake.edu.cn](mailto:wangxinyu30@westlake.edu.cn)
 
 ## License
 
