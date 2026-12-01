@@ -1,0 +1,25 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "combined-tiberius-carbon-a"
+dynamic = ["version"]
+description = "Length-based fungal gene prediction with Tiberius and Carbon-A"
+readme = "README.md"
+requires-python = ">=3.10"
+license = {file = "LICENSE"}
+authors = [{name = "WeStrainGroup"}]
+dependencies = ["biopython==1.88"]
+
+[project.scripts]
+ctc = "ctc:main"
+
+[project.urls]
+Homepage = "https://github.com/WeStrainGroup/combined_tiberius_carbon_a"
+
+[tool.setuptools]
+py-modules = ["ctc"]
+
+[tool.setuptools.dynamic]
+version = {attr = "ctc.__version__"}

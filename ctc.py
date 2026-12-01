@@ -14,6 +14,8 @@ from urllib.parse import unquote
 import subprocess
 import time
 
+__version__ = "0.9.0"
+
 
 def fasta(path):
     opener = gzip.open if path.suffix == '.gz' else open
@@ -357,7 +359,7 @@ def run(a):
     for tool in ['tiberius', 'carbon_a']:
         (output/tool).mkdir()
     (output/'combined').mkdir()
-    report = dict(strategy='CTC', version='0.8.0', input=str(a.input.resolve()), min_length=a.min_length,
+    report = dict(strategy='CTC', version=__version__, input=str(a.input.resolve()), min_length=a.min_length,
                   cutoff_length=a.cutoff_length,
                   confidence_threshold=a.confidence_threshold, translation_engine=f'Biopython {biopython_version}',
                   status='running', components=[])
@@ -435,7 +437,7 @@ def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument('--confidence-threshold', type=float, default=0.1,
                    help='Minimum Carbon-A complete-model confidence for combined outputs (inclusive; default: 0.1); 0 disables score filtering, incomplete models are always excluded')
-    p.add_argument('--version', action='version', version='CTC 0.8.0')
+    p.add_argument('--version', action='version', version=f'CTC {__version__}')
     p.add_argument('--input', required=True, type=Path, help='FASTA or FASTA.gz')
     p.add_argument('--output', required=True, type=Path, help='New output directory')
     p.add_argument('--min-length', type=int, default=1000)

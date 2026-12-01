@@ -1,39 +1,44 @@
 # CTC: Combined Tiberius and Carbon-A
 
-
-
 CTC combines Tiberius and Carbon-A in one workflow, routing each input sequence by length. The design is based on the [Benchmark of Fungal Gene Calling](https://github.com/WeStrainGroup/fungal_gene_calling_benchmark).
 
 ## Introduction
 
 We benchmarked Helixer, ANNEVO, Tiberius and Carbon-A on 17 fungal genomes, using original assemblies and random fragments spanning 1–100 kb. Tiberius provided a favorable balance of accuracy and runtime on 1–10 kb sequences, while Carbon-A achieved the highest mean complete-CDS F1 on longer inputs. CTC implements this length-based strategy in a small command-line tool that runs both predictors and combines their outputs. Both predictors apply pretrained models to individual sequence records without requiring cross-contig gene linkage, allowing CTC to route each contig independently. CTC groups the routed records into one input per tool; it does not launch a separate process for every contig.
 
-## Usage
+## Installation
 
-Install [Tiberius](https://github.com/Gaius-Augustus/Tiberius) and [Carbon-A](https://huggingface.co/HuggingFaceBio/Carbon-A-1.2B) with their models in their own environments. Set up CTC with Python 3.10+ and Biopython:
+CTC requires Python 3.10 or later. Install it from GitHub in your Python or Conda environment (Git is required):
 
 ```bash
-git clone https://github.com/WeStrainGroup/combined_tiberius_carbon_a.git
-cd combined_tiberius_carbon_a
-python -m pip install -r requirements.txt
+python -m pip install "git+https://github.com/WeStrainGroup/combined_tiberius_carbon_a.git"
+ctc --help
 ```
 
-Run from this directory, supplying the Python executable and model location for each predictor:
+This installs CTC and its lightweight Python dependencies, and makes the `ctc` command available in the active environment. Install the predictors and download their models separately using the official instructions:
+
+- [Tiberius installation and models](https://github.com/Gaius-Augustus/Tiberius#readme)
+- [Carbon-A installation and model](https://huggingface.co/HuggingFaceBio/Carbon-A-1.2B)
+
+CTC has been tested with Tiberius 2.0.9 and Carbon-A revision `ee6359990109eef6adccfd19aba8ca64b48ae514`. The predictors can remain in separate environments. Follow their documentation for GPU, CUDA and backend requirements; Carbon-A GPU inference requires native BF16 support, available on A100, RTX 3090 and RTX 4090 but not V100 or RTX 20-series GPUs.
+
+## Usage
+
+Provide the Python executable and model directory for each predictor:
 
 ```bash
-python ctc.py \
+ctc \
   --input assembly.fasta \
   --output ctc_out \
-  --min-length 1000 \
-  --cutoff-length 10000 \
-  --confidence-threshold 0.1 \
-  --tiberius-path /path/to/tiberius_env/bin/python \
-  --tiberius-model /path/to/tiberius_model/fungi \
-  --carbon-a-path /path/to/carbon_env/bin/python \
+  --tiberius-path /path/to/tiberius/env/bin/python \
+  --tiberius-model /path/to/tiberius/fungi_model \
+  --carbon-a-path /path/to/carbon_a/env/bin/python \
   --carbon-a-model /path/to/Carbon-A
 ```
 
-Records of 1–10 kb go to Tiberius; longer records go to Carbon-A. Carbon-A defaults to one GPU with its additional input-length filter disabled. The output structure and processing rules are described below.
+The Carbon-A model directory must also contain `annotation_pipeline/`. Records of 1–10 kb go to Tiberius; longer records go to Carbon-A. Carbon-A uses one GPU with its additional input-length filter disabled. Other native settings can be supplied through `--tiberius-args` and `--carbon-a-args`.
+
+Tiberius 2.0.9 removes predicted CDS shorter than 200 bp, whereas Carbon-A's native minimum is 96 bp. To use a 200 bp minimum in both branches, add `--carbon-a-args="--min-cds-length 200"` to the command above. CDS length is measured after splicing, in nucleotides. This changes Carbon-A's native output; it is not an additional CTC filter.
 
 ## Parameters
 
@@ -48,7 +53,7 @@ Records of 1–10 kb go to Tiberius; longer records go to Carbon-A. Carbon-A def
 | `--tiberius-args` | Empty | Additional native options, e.g. `--tiberius-args "--batch_size 8"`. |
 | `--carbon-a-path` | Required | Python executable in the Carbon-A environment. |
 | `--carbon-a-model` | Required | Carbon-A directory containing model files and `annotation_pipeline/`. |
-| `--carbon-a-args` | Empty | Additional native options, e.g. `--carbon-a-args "--batch-size 4"`. |
+| `--carbon-a-args` | Empty | Additional native Carbon-A options, e.g. `--carbon-a-args="--min-cds-length 200"`. |
 | `--codon-table` | `1` | NCBI code for all combined proteins and native Carbon-A; native Tiberius proteins keep the standard code. |
 | `--confidence-threshold` | `0.1` | Minimum confidence for Carbon-A complete models, inclusive. Range 0–1; 0 disables score filtering. Incomplete models are always excluded. |
 | `--version` | — | Show the CTC version. |
